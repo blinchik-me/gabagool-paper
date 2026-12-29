@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gabagool paper — Polymarket</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --up: #3fb950;
+      --down: #f85149;
+      --accent: #58a6ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: ui-sans-serif, system-ui, sans-serif;
+      background: var(--bg); color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      padding: 1rem 1.25rem; border-bottom: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: space-between;
+    }
+    h1 { font-size: 1.1rem; font-weight: 600; margin: 0; }
+    .badge { font-size: 0.75rem; padding: 0.2rem 0.5rem; border-radius: 6px; border: 1px solid var(--border); color: var(--muted); }
+    .badge.warn { border-color: #d29922; color: #e3b341; }
+    .badge.danger { border-color: #f85149; color: #f85149; }
+    main { padding: 1rem 1.25rem 2rem; max-width: 1200px; margin: 0 auto; }
+    .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 1rem;
+    }
+    .card h2 { margin: 0 0 0.75rem; font-size: 0.85rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .sub { font-size: 0.8rem; color: var(--muted); margin-top: 0.25rem; }
+    dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.35rem 1rem; font-size: 0.9rem; }
+    dt { color: var(--muted); }
+    dd { margin: 0; font-variant-numeric: tabular-nums; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    th, td { text-align: left; padding: 0.4rem 0.35rem; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 500; }
+    .side-up { color: var(--up); }
+    .side-down { color: var(--down); }
+    pre.market { white-space: pre-wrap; word-break: break-word; font-size: 0.8rem; color: var(--muted); margin: 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Gabagool-style paper trader <span class="badge">Polymarket · только симуляция</span></h1>
+    <div id="haltBanner"></div>
+  </header>
+  <main>
+    <div class="grid" style="margin-bottom: 1rem;">
+      <div class="card">
+        <h2>Капитал</h2>
+        <div class="kpi" id="equity">—</div>
+        <div class="sub">Эквити = кэш + ожидаемая выплата по полным парам ($1/шер пары до резолва).</div>
+        <div class="sub">Кэш: <span id="cash">—</span> · В ожидании: <span id="pend">—</span></div>
+        <div class="sub">Старт: <span id="start">—</span> · P&amp;L (эквити): <span id="pnl">—</span> · Сегодня: <span id="daily">—</span></div>
+      </div>
+      <div class="card">
+        <h2>Стратегия</h2>
+        <dl>
+          <dt>Фаза</dt><dd id="phase">—</dd>
+          <dt>Leg1</dt><dd id="leg1">—</dd>
+          <dt>Pair (ask)</dt><dd id="pair">—</dd>
+        </dl>
+      </div>
+      <div class="card">
+        <h2>Котировки CLOB</h2>
+        <dl>
+          <dt class="side-up">UP</dt><dd id="qUp">—</dd>
+          <dt class="side-down">DOWN</dt><dd id="qDn">—</dd>
+        </dl>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom: 1rem;">
+      <h2>Активное окно</h2>
+      <pre class="market" id="market">Загрузка…</pre>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <h2>Сигналы</h2>
+        <div style="max-height: 320px; overflow: auto;">
+          <table><thead><tr><th>Время</th><th>Событие</th><th>Детали</th></tr></thead><tbody id="sigBody"></tbody></table>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Сделки (paper)</h2>
+        <div style="max-height: 320px; overflow: auto;">
+          <table><thead><tr><th>Время</th><th>Тип</th><th>Сторона</th><th>Шеры</th><th>Цена</th><th>Δ$</th></tr></thead><tbody id="trBody"></tbody></table>
+        </div>
+      </div>
+    </div>
+  </main>
+  <script>
+    function fmt(n) {
+      if (n === null || n === undefined || Number.isNaN(n)) return "—";
+      return Number(n).toFixed(4);
+    }
+    async function tick() {
+      try {
+        const fetchOpts = { credentials: "same-origin" };
+        const [st, sigs, trades] = await Promise.all([
+          fetch("/api/status", fetchOpts).then((r) => r.json()),
+          fetch("/api/signals", fetchOpts).then((r) => r.json()),
+          fetch("/api/trades", fetchOpts).then((r) => r.json()),
+        ]);
+        document.getElementById("equity").textContent = "$" + fmt(st.equity_usd);
+        document.getElementById("cash").textContent = "$" + fmt(st.cash_usd);
+        document.getElementById("pend").textContent = "$" + fmt(st.pending_settlement_usd);
+        document.getElementById("start").textContent = "$" + fmt(st.starting_cash_usd);
+        const pnl = st.total_pnl_usd;
+        const pnlEl = document.getElementById("pnl");
+        pnlEl.textContent = (pnl >= 0 ? "+" : "") + "$" + fmt(pnl);
+        pnlEl.style.color = pnl >= 0 ? "var(--up)" : "var(--down)";
+        document.getElementById("daily").textContent = (st.daily_pnl_usd >= 0 ? "+" : "") + "$" + fmt(st.daily_pnl_usd);
+        document.getElementById("phase").textContent = st.phase + (st.halted ? " (HALTED)" : "");
+        document.getElementById("leg1").textContent =
+          st.leg1_side ? st.leg1_side.toUpperCase() + " ×" + fmt(st.leg1_shares) + " @ " + fmt(st.leg1_avg_px) : "—";
+        document.getElementById("pair").textContent = st.last_pair_cost === null ? "—" : fmt(st.last_pair_cost);
+        const qu = st.quotes && st.quotes.up;
+        const qd = st.quotes && st.quotes.down;
+        document.getElementById("qUp").textContent = qu
+          ? "bid " + fmt(qu.bid) + " · ask " + fmt(qu.ask) + " · ask_sz " + fmt(qu.ask_size)
+          : "—";
+        document.getElementById("qDn").textContent = qd
+          ? "bid " + fmt(qd.bid) + " · ask " + fmt(qd.ask) + " · ask_sz " + fmt(qd.ask_size)
+          : "—";
+        document.getElementById("market").textContent = st.market
+          ? JSON.stringify(st.market, null, 2)
+          : "Нет подходящего окна (серия / буфер до конца). Проверьте SERIES_SLUG и время.";
+        const hb = document.getElementById("haltBanner");
+        if (st.halted) {
+          hb.innerHTML = '<span class="badge danger">Остановлено: ' + (st.halt_reason || "unknown") + "</span>";
+        } else {
+          hb.innerHTML = '<span class="badge">обновление каждые 2с</span>';
+        }
+        const sigBody = document.getElementById("sigBody");
+        sigBody.innerHTML = (sigs.items || [])
+          .map((s) => {
+            const det = JSON.stringify(Object.fromEntries(Object.entries(s).filter(([k]) => k !== "ts" && k !== "msg")));
+            return "<tr><td>" + (s.ts || "").slice(11, 19) + "Z</td><td>" + (s.msg || "") + "</td><td>" + det + "</td></tr>";
+          })
+          .join("");
+        const trBody = document.getElementById("trBody");
+        trBody.innerHTML = (trades.items || [])
+          .map(
+            (t) =>
+              "<tr><td>" +
+              (t.ts || "").slice(11, 19) +
+              "Z</td><td>" +
+              t.kind +
+              "</td><td class='" +
+              (t.side === "up" ? "side-up" : "side-down") +
+              "'>" +
+              t.side +
+              "</td><td>" +
+              fmt(t.shares) +
+              "</td><td>" +
+              fmt(t.price) +
+              "</td><td>" +
+              fmt(t.cash_delta) +
+              "</td></tr>"
+          )
+          .join("");
+      } catch (e) {
+        console.error(e);
+      }
+    }
+    tick();
+    setInterval(tick, 2000);
+  </script>
+</body>
+</html>

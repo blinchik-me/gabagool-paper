@@ -1,0 +1,22 @@
+# Нет команды «docker compose»? См. README и scripts/install-docker-compose-plugin.sh
+
+services:
+  gabagool-paper:
+    build: .
+    ports:
+      - "8080:8080"
+    # Локальный .env с паролем (не коммитить). Если файла нет — Compose не ругается (Compose v2.24+).
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # См. app/config.py — все поля доступны как UPPER_SNAKE_CASE
+      - SERIES_SLUG=btc-up-or-down-15m
+      - STARTING_BALANCE_USD=10000
+      - TARGET_PAIR_COST=0.97
+      - DUMP_DROP_THRESHOLD=0.15
+      - LEG1_NOTIONAL_USD=50
+      - POLL_INTERVAL_SEC=2
+      # Пароль — в .env на сервере (см. README), не коммитьте в git:
+      - DASHBOARD_AUTH_USER=${DASHBOARD_AUTH_USER:-}
+      - DASHBOARD_AUTH_PASSWORD=${DASHBOARD_AUTH_PASSWORD:-}
